@@ -1134,6 +1134,30 @@ impl SearchTreeManager {
         ignore_nets: &[i32],
         clearance_class: i32,
     ) -> Vec<TreeEntry> {
+        self.overlapping_tree_entries_with_clearance_core_shortfall(
+            board,
+            tree_index,
+            shape,
+            layer,
+            ignore_nets,
+            clearance_class,
+            0,
+        )
+    }
+
+    /// [`Self::overlapping_tree_entries_with_clearance_core`] with a
+    /// clearance shortfall (board units) subtracted from every candidate
+    /// clearance, matching the DRC rounding-tolerance gate.
+    pub fn overlapping_tree_entries_with_clearance_core_shortfall(
+        &mut self,
+        board: &mut Board,
+        tree_index: usize,
+        shape: &TileShape,
+        layer: i32,
+        ignore_nets: &[i32],
+        clearance_class: i32,
+        clearance_shortfall: i32,
+    ) -> Vec<TreeEntry> {
         let max_clearance =
             max_clearance_offset(board.rules().clearance.max_value(clearance_class, layer));
         let fallback = board.bounding_box().map(RegularTileShape::IntBox);
@@ -1160,7 +1184,9 @@ impl SearchTreeManager {
                 board
                     .rules()
                     .clearance
-                    .get_value_opt(clearance_class, item_class, layer, true);
+                    .get_value_opt(clearance_class, item_class, layer, true)
+                    .saturating_sub(clearance_shortfall)
+                    .max(0);
             let stored = Self::stored_shape(
                 board,
                 &mut shape_cache,
@@ -1179,6 +1205,33 @@ impl SearchTreeManager {
     }
 
     /// Java `overlappingTreeEntriesWithClearance` — the 4-arg
+    /// [`Self::overlapping_tree_entries_with_clearance`] with a
+    /// clearance shortfall for the caller's rounding tolerance.
+    pub fn overlapping_tree_entries_with_clearance_shortfall(
+        &mut self,
+        board: &mut Board,
+        tree_index: usize,
+        shape: &TileShape,
+        layer: i32,
+        ignore_nets: &[i32],
+        clearance_class: i32,
+        clearance_shortfall: i32,
+    ) -> Vec<TreeEntry> {
+        if self.trees[tree_index].is_clearance_compensation_used() {
+            self.overlapping_tree_entries(board, tree_index, shape, layer, ignore_nets)
+        } else {
+            self.overlapping_tree_entries_with_clearance_core_shortfall(
+                board,
+                tree_index,
+                shape,
+                layer,
+                ignore_nets,
+                clearance_class,
+                clearance_shortfall,
+            )
+        }
+    }
+
     /// DISPATCHING form (`:514-524`) — **T57**: when the TREE's
     /// compensation flag is set (`compensatedClearanceClassNo > 0`,
     /// `:95-97` — the tree property, not the manager flag) the
@@ -1257,6 +1310,36 @@ impl SearchTreeManager {
             ignore_nets,
             clearance_class,
         )
+    }
+
+    /// [`Self::overlapping_items_with_clearance`] with a clearance
+    /// shortfall (board units) for the caller's rounding tolerance.
+    pub fn overlapping_items_with_clearance_shortfall(
+        &mut self,
+        board: &mut Board,
+        tree_index: usize,
+        shape: &TileShape,
+        layer: i32,
+        ignore_nets: &[i32],
+        clearance_class: i32,
+        clearance_shortfall: i32,
+    ) -> Vec<ItemId> {
+        let entries = self.overlapping_tree_entries_with_clearance_shortfall(
+            board,
+            tree_index,
+            shape,
+            layer,
+            ignore_nets,
+            clearance_class,
+            clearance_shortfall,
+        );
+        let mut objects: BTreeSet<Reverse<ItemId>> = BTreeSet::new();
+        for entry in entries {
+            if let Some(id) = Self::item_of_key(entry.object_key) {
+                objects.insert(Reverse(id));
+            }
+        }
+        objects.into_iter().map(|Reverse(id)| id).collect()
     }
 
     /// Java `BasicBoard.checkShape` (`BasicBoard.java:957-981`): can
