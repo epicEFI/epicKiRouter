@@ -92,6 +92,11 @@ pub struct NetIncompleteRow {
     /// `(min id, max id)` item pair — exact duplicates collapsed,
     /// sorted lexicographically (the DrcOracle emission contract).
     pub edges: Vec<[i64; 2]>,
+    /// The Kruskal-ACCEPTED airlines (the unrouted connection pairs
+    /// counted by `incomplete_count`), each as a canonical
+    /// `(min id, max id)` item pair. Unlike `edges` (all Delaunay
+    /// edges, including intra-group ones), this is the report face.
+    pub airline_edges: Vec<[i64; 2]>,
 }
 
 /// Java `calculateAllIncompletes` (`DesignRulesChecker.java:545-564`):
@@ -327,6 +332,7 @@ fn net_incompletes_row_inner(
         incomplete_count: 0,
         ratsnest,
         edges: Vec::new(),
+        airline_edges: Vec::new(),
     };
 
     // The early exit (Java :154-163): 0 or 1 grouped items — fully
@@ -402,6 +408,11 @@ fn net_incompletes_row_inner(
             continue; // airline exists already
         }
         row.incomplete_count += 1;
+        {
+            let a = i64::from(grouped[edge.from_idx].get());
+            let b = i64::from(grouped[edge.to_idx].get());
+            row.airline_edges.push([a.min(b), a.max(b)]);
+        }
         if collect_airlines {
             airlines.push(AirLineSegment {
                 from: (edge.from.x.round() as i64, edge.from.y.round() as i64),

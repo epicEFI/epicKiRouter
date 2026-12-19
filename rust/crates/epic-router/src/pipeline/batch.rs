@@ -1525,12 +1525,12 @@ pub fn build_unrouted_connections_report(
     board: &mut Board,
 ) -> String {
     let (_total, rows) = all_incompletes(manager, board);
-    if rows.iter().all(|row| row.edges.is_empty()) {
+    if rows.iter().all(|row| row.incomplete_count == 0) {
         return "  (no unrouted connections found)".to_string();
     }
     let mut report = String::new();
     for row in &rows {
-        if row.edges.is_empty() {
+        if row.incomplete_count == 0 || row.airline_edges.is_empty() {
             continue;
         }
         let net_name = board
@@ -1538,12 +1538,12 @@ pub fn build_unrouted_connections_report(
             .nets
             .get(row.net_no)
             .map_or_else(|| format!("net#{}", row.net_no), |net| net.name.clone());
-        let count = row.edges.len();
+        let count = row.airline_edges.len();
         report.push_str(&format!(
             "  Net '{net_name}' ({count} unrouted connection{}):\n",
             if count == 1 { "" } else { "s" }
         ));
-        for edge in &row.edges {
+        for edge in &row.airline_edges {
             let from = describe_item(board, edge[0]);
             let to = describe_item(board, edge[1]);
             report.push_str(&format!("    - {from}  ->  {to}\n"));

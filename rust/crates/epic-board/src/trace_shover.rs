@@ -57,6 +57,47 @@ use crate::trace_ops::{
 use crate::tree_manager::SearchTreeManager;
 use crate::tree_shapes::clearance_compensation_value;
 
+/// The board's DRC clearance rounding tolerance in board units. The
+/// insertion/shove checks use the same allowance as the DRC gate, so
+/// a routing path that is legal within rounding noise (for example a
+/// 45-degree miter corner a fraction of a micron past an edge) is not
+/// rejected by the strict-tree query. The tree query also adds the
+/// clearance safety margin (16 DBU), which this shortfall cancels
+/// alongside the DRC tolerance.
+fn clearance_tolerance_units(board: &Board) -> i32 {
+    let tolerance_um = board.rules().clearance_tolerance_um;
+    if !tolerance_um.is_finite() || tolerance_um <= 0.0 {
+        return 0;
+    }
+    let factor = crate::aesthetics::board_unit_to_um_factor(board);
+    if !factor.is_finite() || factor <= 0.0 {
+        return 0;
+    }
+    (tolerance_um / factor).floor().clamp(0.0, f64::from(i32::MAX)) as i32
+}
+
+fn overlapping_items_with_clearance_tolerant(
+    manager: &mut SearchTreeManager,
+    board: &mut Board,
+    tree_index: usize,
+    shape: &TileShape,
+    layer: i32,
+    ignore_nets: &[i32],
+    clearance_class: i32,
+) -> Vec<ItemId> {
+    let shortfall = clearance_tolerance_units(board)
+        .saturating_add(crate::rules_surf::CLEARANCE_SAFETY_MARGIN);
+    manager.overlapping_items_with_clearance_shortfall(
+        board,
+        tree_index,
+        shape,
+        layer,
+        ignore_nets,
+        clearance_class,
+        shortfall,
+    )
+}
+
 /// The Java identity verdict of one `springOver` call
 /// (`TraceShover.java:611-818`): [`SpringOverResult::Unchanged`] means
 /// the INPUT object came back (no obstacle, or the offset shape held no
@@ -131,7 +172,8 @@ pub fn check_max_length(
         clearance_class_index,
         Some(from_side),
     );
-    let obstacles = manager.overlapping_items_with_clearance(
+    let obstacles = overlapping_items_with_clearance_tolerant(
+        manager,
         board,
         0,
         trace_shape,
@@ -355,7 +397,8 @@ pub fn check(
         tree.variant,
         tree.compensated_clearance_class,
     );
-    let mut obstacles = manager.overlapping_items_with_clearance(
+    let mut obstacles = overlapping_items_with_clearance_tolerant(
+        manager,
         board,
         0,
         trace_shape,
@@ -588,7 +631,8 @@ pub fn insert(
         tree.variant,
         tree.compensated_clearance_class,
     );
-    let mut obstacles = manager.overlapping_items_with_clearance(
+    let mut obstacles = overlapping_items_with_clearance_tolerant(
+        manager,
         board,
         0,
         trace_shape,
@@ -831,7 +875,8 @@ pub(crate) fn spring_over(
         let current_shape = polyline
             .offset_shape(half_width, i)
             .expect("offset shape of a live segment (Java NPE site)");
-        let obstacles = manager.overlapping_items_with_clearance(
+        let obstacles = overlapping_items_with_clearance_tolerant(
+            manager,
             board,
             0,
             &current_shape,
